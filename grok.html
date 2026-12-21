@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grok Sandbox</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style type="text/tailwindcss">
+    @layer base {
+      * { animation: none !important; transition: none !important; }
+      body {
+        @apply bg-[#050506] text-zinc-100 antialiased min-h-dvh overflow-hidden font-sans;
+      }
+      ::-webkit-scrollbar { width: 5px; height: 5px; }
+      ::-webkit-scrollbar-thumb { @apply bg-zinc-800 rounded; }
+    }
+    .glass {
+      @apply bg-zinc-950/80 backdrop-blur-md border border-white/10;
+    }
+    .glass-subtle {
+      @apply bg-white/[0.03] border border-white/10;
+    }
+    .input-grok {
+      @apply w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-white/25;
+    }
+    details.ds-think > summary::-webkit-details-marker { display: none; }
+    details.ds-think[open] .ds-chevron { transform: rotate(90deg); }
+  </style>
+</head>
+<body class="p-2 sm:p-3 flex flex-col h-dvh">
+  <!-- Top Grok-style Bar -->
+  <header class="glass rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 mb-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-7 h-7 rounded-lg bg-white text-black font-mono font-bold text-xs flex items-center justify-center shrink-0">
+        X/
+      </div>
+      <div class="truncate">
+        <div class="text-xs font-semibold tracking-tight flex items-center gap-1.5">
+          <span>Grok Sandbox</span>
+          <span class="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-zinc-300">STUDIO</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 text-[11px] font-mono">
+      <span id="pyStatus" class="px-2 py-1 rounded glass-subtle text-zinc-400">PY: idle</span>
+      <span id="streamStatus" class="px-2 py-1 rounded glass-subtle text-zinc-400">READY</span>
+      <button id="toggleConfigBtn" type="button" class="px-2.5 py-1 rounded glass-subtle hover:bg-white/10 text-zinc-200">
+        Config
+      </button>
+      <button id="toggleArtifactBtn" type="button" class="px-2.5 py-1 rounded bg-zinc-100 text-zinc-950 font-semibold hover:bg-white">
+        Canvas
+      </button>
+    </div>
+  </header>
+
+  <!-- Collapsible Config Drawer -->
+  <section id="configDrawer" class="hidden glass rounded-2xl p-3 mb-2 shrink-0 max-h-60 overflow-y-auto text-xs space-y-2.5">
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div>
+        <label class="block text-zinc-400 mb-1" for="endpoint">Endpoint</label>
+        <input id="endpoint" type="url" class="input-grok" value="https://openrouter.ai/api/v1/chat/completions" />
+      </div>
+      <div>
+        <label class="block text-zinc-400 mb-1" for="apiKey">API Key</label>
+        <input id="apiKey" type="password" class="input-grok" placeholder="sk-or-..." autocomplete="off" />
+      </div>
+      <div>
+        <label class="block text-zinc-400 mb-1" for="model">Model</label>
+        <input id="model" type="text" class="input-grok" value="openrouter/free" />
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t border-white/10">
+      <!-- MCP -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="text-zinc-300 font-medium">MCP Servers</span>
+          <button id="mcpSyncBtn" type="button" class="px-2 py-0.5 rounded glass-subtle hover:bg-white/10 text-[10px] font-mono">Sync</button>
+        </div>
+        <div class="flex gap-1.5">
+          <input id="mcpUrl" type="url" class="input-grok py-1.5 text-xs" placeholder="https://mcp.example.com/mcp" />
+          <button id="mcpAddBtn" type="button" class="px-2.5 rounded glass-subtle hover:bg-white/10">Add</button>
+        </div>
+        <div id="mcpList" class="space-y-1"></div>
+      </div>
+
+      <!-- SKILL.md -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <span class="text-zinc-300 font-medium">SKILL.md</span>
+          <label class="px-2 py-0.5 rounded glass-subtle hover:bg-white/10 text-[10px] font-mono cursor-pointer">
+            Import .md
+            <input id="skillFile" type="file" accept=".md,text/markdown" class="hidden" />
+          </label>
+        </div>
+        <div class="flex gap-1.5">
+          <input id="skillName" type="text" class="input-grok py-1.5 text-xs w-28" placeholder="skill-name" />
+          <input id="skillBody" type="text" class="input-grok py-1.5 text-xs flex-1" placeholder="System skill instruction..." />
+          <button id="skillSaveBtn" type="button" class="px-2.5 rounded glass-subtle hover:bg-white/10">Save</button>
+        </div>
+        <div id="skillList" class="flex flex-wrap gap-1"></div>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+      <div class="flex flex-wrap items-center gap-3 text-zinc-400">
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input id="enableTools" type="checkbox" class="accent-zinc-200" checked />
+          Tools (bash, url, files, preview)
+        </label>
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input id="autoRunPy" type="checkbox" class="accent-zinc-200" />
+          Auto-run Python
+        </label>
+      </div>
+      <button id="clearBtn" type="button" class="px-2.5 py-1 rounded glass-subtle hover:bg-white/10 text-zinc-200">
+        Clear chat
+      </button>
+    </div>
+  </section>
+
+  <!-- Split Workspace: Left Thread | Right Grok Artifact Canvas -->
+  <main class="flex-1 flex flex-col lg:flex-row gap-2 min-h-0 overflow-hidden">
+    <!-- Thread Pane -->
+    <section class="flex-1 flex flex-col glass rounded-2xl min-h-0 min-w-0 overflow-hidden">
+      <div id="chat" class="flex-1 overflow-y-auto p-4 space-y-4 text-sm"></div>
+
+      <!-- Grok-style Floating Composer -->
+      <div class="p-3 border-t border-white/10 bg-black/40 shrink-0 space-y-2">
+        <div class="flex items-end gap-2">
+          <textarea
+            id="input"
+            rows="2"
+            class="input-grok resize-none flex-1"
+            placeholder="Ask Grok... (Enter to send, Shift+Enter newline)"
+          ></textarea>
+          <button
+            id="sendBtn"
+            type="button"
+            class="px-4 py-2.5 rounded-xl bg-zinc-100 text-zinc-950 font-semibold text-xs hover:bg-white shrink-0"
+          >
+            Send
+          </button>
+        </div>
+        <div class="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+          <div class="flex gap-1.5">
+            <button type="button" data-prompt="Write a dark glass landing page to index.html and preview it." class="px-2 py-0.5 rounded glass-subtle hover:text-zinc-200">UI Draft</button>
+            <button type="button" data-prompt="Run a Python script to compute the first 20 primes." class="px-2 py-0.5 rounded glass-subtle hover:text-zinc-200">Py Test</button>
+            <button type="button" data-prompt="Run `ls` in bash_exec and inspect index.html." class="px-2 py-0.5 rounded glass-subtle hover:text-zinc-200">VFS ls</button>
+          </div>
+          <span>LocalStorage</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Canvas Pane (Preview / Code / Files / Bash) -->
+    <section id="artifactPane" class="lg:w-[52%] flex flex-col glass rounded-2xl min-h-[280px] lg:min-h-0 overflow-hidden">
+      <div class="px-3 py-2 border-b border-white/10 flex items-center justify-between gap-2 text-xs font-mono shrink-0 bg-black/30">
+        <div class="flex items-center gap-1">
+          <button data-tab="preview" class="art-tab px-2.5 py-1 rounded-lg bg-white/15 text-zinc-100">Preview</button>
+          <button data-tab="files" class="art-tab px-2.5 py-1 rounded-lg text-zinc-400 hover:bg-white/5">Code / Files</button>
+          <button data-tab="bash" class="art-tab px-2.5 py-1 rounded-lg text-zinc-400 hover:bg-white/5">Console</button>
+        </div>
+        <div class="flex items-center gap-1.5 min-w-0 flex-1 max-w-xs">
+          <div class="flex items-center flex-1 min-w-0 bg-black/60 border border-white/10 rounded-xl overflow-hidden focus-within:border-white/25">
+            <span class="px-2 py-1 text-[11px] text-zinc-500 select-none shrink-0">https://</span>
+            <input id="previewUrl" type="text" class="w-full min-w-0 bg-transparent pr-2 py-1 text-[11px] text-zinc-100 placeholder-zinc-500 focus:outline-none" placeholder="example.com/index.html" />
+          </div>
+          <button id="previewGoBtn" type="button" class="px-2.5 py-1 rounded glass-subtle hover:bg-white/10 text-[11px] shrink-0">Go</button>
+          <a id="liveUrlLink" href="https://sandbox.local/index.html" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded glass-subtle hover:bg-white/10 text-[11px] text-emerald-300 shrink-0 truncate max-w-36" title="Live URL">https://...</a>
+        </div>
+      </div>
+
+      <!-- Preview -->
+      <div id="art-preview" class="flex-1 flex flex-col min-h-0 bg-[#09090b]">
+        <iframe id="previewFrame" sandbox="allow-scripts allow-forms" class="flex-1 w-full bg-white"></iframe>
+      </div>
+
+      <!-- Files / Editor -->
+      <div id="art-files" class="hidden flex-1 flex flex-col min-h-0 p-2.5 gap-2 text-xs">
+        <div class="flex gap-1.5 shrink-0">
+          <input id="vfsPath" type="text" class="input-grok py-1.5 font-mono" placeholder="index.html" />
+          <button id="vfsOpenBtn" type="button" class="px-2.5 rounded glass-subtle hover:bg-white/10">Read</button>
+          <button id="vfsSaveBtn" type="button" class="px-2.5 rounded bg-zinc-100 text-zinc-950 font-semibold">Write</button>
+          <button id="vfsPreviewBtn" type="button" class="px-2.5 rounded glass-subtle hover:bg-white/10">▶</button>
+        </div>
+        <div id="vfsList" class="flex flex-wrap gap-1 shrink-0 max-h-16 overflow-y-auto"></div>
+        <textarea id="vfsEditor" class="input-grok flex-1 font-mono text-xs resize-none" placeholder="File contents..."></textarea>
+        <div class="flex items-center justify-between shrink-0">
+          <label class="px-2.5 py-1 rounded glass-subtle hover:bg-white/10 text-[11px] font-mono cursor-pointer">
+            Import File
+            <input id="vfsImport" type="file" class="hidden" />
+          </label>
+          <button id="vfsDelBtn" type="button" class="px-2.5 py-1 rounded glass-subtle hover:bg-rose-500/20 text-rose-300 text-[11px] font-mono">
+            Delete
+          </button>
+        </div>
+      </div>
+
+      <!-- Bash Console -->
+      <div id="art-bash" class="hidden flex-1 flex flex-col min-h-0 p-2.5 gap-2 text-xs font-mono">
+        <pre id="bashOut" class="flex-1 overflow-y-auto rounded-xl bg-black/70 border border-white/10 p-3 text-[11px] text-emerald-300 whitespace-pre-wrap break-words">$ grok-sandbox ready (help, ls, cat index.html, echo hi > note.txt, open https://sandbox.local/index.html)</pre>
+        <div class="flex gap-1.5 shrink-0">
+          <input id="bashIn" type="text" class="input-grok py-1.5 font-mono text-xs" placeholder="$ ls" />
+          <button id="bashRunBtn" type="button" class="px-3 rounded glass-subtle hover:bg-white/10">Run</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORE_KEY = 'grok_sandbox_v2';
+    const VFS_HOST = 'sandbox.local';
+    const el = {
+      chat: document.getElementById('chat'),
+      input: document.getElementById('input'),
+      sendBtn: document.getElementById('sendBtn'),
+      clearBtn: document.getElementById('clearBtn'),
+      endpoint: document.getElementById('endpoint'),
+      apiKey: document.getElementById('apiKey'),
+      model: document.getElementById('model'),
+      enableTools: document.getElementById('enableTools'),
+      autoRunPy: document.getElementById('autoRunPy'),
+      pyStatus: document.getElementById('pyStatus'),
+      streamStatus: document.getElementById('streamStatus'),
+      toggleConfigBtn: document.getElementById('toggleConfigBtn'),
+      configDrawer: document.getElementById('configDrawer'),
+      toggleArtifactBtn: document.getElementById('toggleArtifactBtn'),
+      artifactPane: document.getElementById('artifactPane'),
+      mcpUrl: document.getElementById('mcpUrl'),
+      mcpAddBtn: document.getElementById('mcpAddBtn'),
+      mcpSyncBtn: document.getElementById('mcpSyncBtn'),
+      mcpList: document.getElementById('mcpList'),
+      skillFile: document.getElementById('skillFile'),
+      skillName: document.getElementById('skillName'),
+      skillSaveBtn: document.getElementById('skillSaveBtn'),
+      skillBody: document.getElementById('skillBody'),
+      skillList: document.getElementById('skillList'),
+      previewUrl: document.getElementById('previewUrl'),
+      previewGoBtn: document.getElementById('previewGoBtn'),
+      liveUrlLink: document.getElementById('liveUrlLink'),
+      previewFrame: document.getElementById('previewFrame'),
+      vfsPath: document.getElementById('vfsPath'),
+      vfsOpenBtn: document.getElementById('vfsOpenBtn'),
+      vfsSaveBtn: document.getElementById('vfsSaveBtn'),
+      vfsPreviewBtn: document.getElementById('vfsPreviewBtn'),
+      vfsDelBtn: document.getElementById('vfsDelBtn'),
+      vfsImport: document.getElementById('vfsImport'),
+      vfsList: document.getElementById('vfsList'),
+      vfsEditor: document.getElementById('vfsEditor'),
+      bashOut: document.getElementById('bashOut'),
+      bashIn: document.getElementById('bashIn'),
+      bashRunBtn: document.getElementById('bashRunBtn'),
+    };
+
+    const state = {
+      messages: [],
+      mcpServers: [],
+      skills: [],
+      vfs: {
+        'index.html': `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><style>
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:#050506; color:#f4f4f5; font-family:ui-sans-serif,system-ui; }
+  .card { padding:28px; border-radius:20px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.12); max-width:420px; }
+  h1 { margin:0 0 8px; font-size:20px; }
+  p { margin:0; color:#a1a1aa; font-size:14px; line-height:1.5; }
+</style></head>
+<body><div class="card"><h1>X/ Grok Canvas</h1><p>Live VFS preview ready. Ask the model to write files or use the Code / Files tab.</p></div></body>
+</html>`,
+      },
+      blobUrls: {},
+      abort: null,
+      loading: false,
+    };
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function normalizeHttpsTarget(target) {
+      let raw = String(target || '').trim();
+      if (!raw) raw = `${VFS_HOST}/index.html`;
+      raw = raw.replace(/^vfs:\/\//i, `${VFS_HOST}/`);
+      raw = raw.replace(/^https?:\/\//i, '');
+      return `https://${raw}`;
+    }
+
+    function mimeForPath(path) {
+      const p = path.toLowerCase();
+      if (p.endsWith('.html') || p.endsWith('.htm')) return 'text/html;charset=utf-8';
+      if (p.endsWith('.css')) return 'text/css;charset=utf-8';
+      if (p.endsWith('.js') || p.endsWith('.mjs')) return 'application/javascript;charset=utf-8';
+      if (p.endsWith('.json')) return 'application/json;charset=utf-8';
+      if (p.endsWith('.svg')) return 'image/svg+xml;charset=utf-8';
+      return 'text/plain;charset=utf-8';
+    }
+
+    function getLiveBlobUrl(path) {
+      const key = path.replace(/^\/+/, '') || 'index.html';
+      if (!(key in state.vfs)) return null;
+      if (state.blobUrls[key]) URL.revokeObjectURL(state.blobUrls[key]);
+      const blob = new Blob([state.vfs[key]], { type: mimeForPath(key) });
+      const url = URL.createObjectURL(blob);
+      state.blobUrls[key] = url;
+      return url;
+    }
+
+    function loadState() {
+      try {
+        const s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+        if (s.endpoint) el.endpoint.value = s.endpoint;
+        if (s.apiKey) el.apiKey.value = s.apiKey;
+        if (s.model) el.model.value = s.model;
+        if (typeof s.enableTools === 'boolean') el.enableTools.checked = s.enableTools;
+        if (typeof s.autoRunPy === 'boolean') el.autoRunPy.checked = s.autoRunPy;
+        if (Array.isArray(s.messages)) state.messages = s.messages;
+        if (Array.isArray(s.mcpServers)) state.mcpServers = s.mcpServers;
+        if (Array.isArray(s.skills)) state.skills = s.skills;
+        if (s.vfs && typeof s.vfs === 'object') state.vfs = s.vfs;
+      } catch {}
+    }
+
+    function saveState() {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        endpoint: el.endpoint.value.trim(),
+        apiKey: el.apiKey.value.trim(),
+        model: el.model.value.trim(),
+        enableTools: el.enableTools.checked,
+        autoRunPy: el.autoRunPy.checked,
+        messages: state.messages,
+        mcpServers: state.mcpServers,
+        skills: state.skills,
+        vfs: state.vfs,
+      }));
+    }
+
+    ['input', 'change'].forEach(evt => {
+      [el.endpoint, el.apiKey, el.model, el.enableTools, el.autoRunPy].forEach(n => n.addEventListener(evt, saveState));
+    });
+
+    el.toggleConfigBtn.addEventListener('click', () => el.configDrawer.classList.toggle('hidden'));
+    el.toggleArtifactBtn.addEventListener('click', () => el.artifactPane.classList.toggle('hidden'));
+
+    function switchArtTab(tab) {
+      document.querySelectorAll('.art-tab').forEach(b => {
+        const active = b.dataset.tab === tab;
+        b.className = active
+          ? 'art-tab px-2.5 py-1 rounded-lg bg-white/15 text-zinc-100'
+          : 'art-tab px-2.5 py-1 rounded-lg text-zinc-400 hover:bg-white/5';
+      });
+      ['preview', 'files', 'bash'].forEach(t => {
+        document.getElementById(`art-${t}`).classList.toggle('hidden', t !== tab);
+      });
+    }
+    document.querySelectorAll('.art-tab').forEach(b => b.addEventListener('click', () => switchArtTab(b.dataset.tab)));
+
+    // VFS + Preview
+    function renderVfsList() {
+      el.vfsList.innerHTML = '';
+      for (const path of Object.keys(state.vfs).sort()) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] font-mono text-zinc-300 hover:bg-white/10';
+        b.textContent = path;
+        b.addEventListener('click', () => {
+          el.vfsPath.value = path;
+          el.vfsEditor.value = state.vfs[path];
+        });
+        el.vfsList.appendChild(b);
+      }
+    }
+
+    function previewTarget(target, reveal = true) {
+      if (reveal) {
+        el.artifactPane.classList.remove('hidden');
+        switchArtTab('preview');
+      }
+      const liveUrl = normalizeHttpsTarget(target);
+      const parsed = new URL(liveUrl);
+      el.previewUrl.value = `${parsed.host}${parsed.pathname}${parsed.search}`;
+
+      const isVfsHost = parsed.host === VFS_HOST || parsed.host === 'vfs';
+      if (!isVfsHost) {
+        el.liveUrlLink.href = liveUrl;
+        el.liveUrlLink.textContent = liveUrl;
+        el.liveUrlLink.title = liveUrl;
+        el.previewFrame.src = liveUrl;
+        return liveUrl;
+      }
+
+      const key = parsed.pathname.replace(/^\/+/, '') || 'index.html';
+      if (!(key in state.vfs)) {
+        const errUrl = getLiveBlobUrl('__404__') || (() => {
+          const b = new Blob([`<pre style="background:#050506;color:#fca5a5;padding:16px;font-family:monospace">Missing VFS file: ${esc(key)}</pre>`], { type: 'text/html;charset=utf-8' });
+          return URL.createObjectURL(b);
+        })();
+        el.liveUrlLink.href = liveUrl;
+        el.liveUrlLink.textContent = liveUrl;
+        el.previewFrame.src = errUrl;
+        return `${liveUrl} (missing VFS file: ${key})`;
+      }
+
+      const blobUrl = getLiveBlobUrl(key);
+      el.liveUrlLink.href = blobUrl;
+      el.liveUrlLink.textContent = liveUrl;
+      el.liveUrlLink.title = liveUrl;
+      el.previewFrame.src = blobUrl;
+      return liveUrl;
+    }
+
+    el.previewGoBtn.addEventListener('click', () => previewTarget(el.previewUrl.value));
+    el.previewUrl.addEventListener('keydown', e => { if (e.key === 'Enter') previewTarget(el.previewUrl.value); });
+    el.vfsOpenBtn.addEventListener('click', () => { el.vfsEditor.value = state.vfs[el.vfsPath.value.trim()] ?? ''; });
+    el.vfsSaveBtn.addEventListener('click', () => {
+      const p = el.vfsPath.value.trim(); if (!p) return;
+      state.vfs[p] = el.vfsEditor.value; saveState(); renderVfsList();
+    });
+    el.vfsPreviewBtn.addEventListener('click', () => {
+      const p = el.vfsPath.value.trim() || 'index.html';
+      state.vfs[p] = el.vfsEditor.value; saveState(); renderVfsList(); previewTarget(`https://${VFS_HOST}/${p}`);
+    });
+    el.vfsDelBtn.addEventListener('click', () => {
+      const p = el.vfsPath.value.trim(); if (!p || !(p in state.vfs)) return;
+      delete state.vfs[p]; el.vfsEditor.value = ''; saveState(); renderVfsList();
+    });
+    el.vfsImport.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      state.vfs[f.name] = await f.text(); el.vfsPath.value = f.name; el.vfsEditor.value = state.vfs[f.name];
+      e.target.value = ''; saveState(); renderVfsList();
+    });
+
+    // Bash
+    function runBashCmd(cmdLine) {
+      const cmd = (cmdLine || '').trim();
+      if (!cmd) return '';
+      const redir = cmd.match(/^echo\s+([\s\S]+?)\s*(>>|>)\s*(\S+)$/);
+      if (redir) {
+        const text = redir[1].replace(/^['"]|['"]$/g, '');
+        const file = redir[3];
+        state.vfs[file] = redir[2] === '>>' ? (state.vfs[file] || '') + text + '\n' : text + '\n';
+        saveState(); renderVfsList();
+        return `wrote https://${VFS_HOST}/${file}`;
+      }
+      const [bin, ...args] = cmd.split(/\s+/);
+      if (bin === 'help') return 'Commands: ls, pwd, cat <file>, echo <txt> [>|>> file], touch <file>, rm <file>, grep <pat> <file>, open <https://url|file>, clear';
+      if (bin === 'pwd') return `https://${VFS_HOST}/`;
+      if (bin === 'ls') return Object.keys(state.vfs).sort().join('\n') || '(empty)';
+      if (bin === 'cat') return args[0] in state.vfs ? state.vfs[args[0]] : `cat: ${args[0]}: No such file`;
+      if (bin === 'touch') { if (!args[0]) return 'touch: missing file'; state.vfs[args[0]] ??= ''; saveState(); renderVfsList(); return `created ${args[0]}`; }
+      if (bin === 'rm') { if (!(args[0] in state.vfs)) return `rm: ${args[0]}: No such file`; delete state.vfs[args[0]]; saveState(); renderVfsList(); return `removed ${args[0]}`; }
+      if (bin === 'echo') return args.join(' ').replace(/^['"]|['"]$/g, '');
+      if (bin === 'grep') {
+        const [pat, f] = args;
+        if (!pat || !(f in state.vfs)) return 'usage: grep <pattern> <file>';
+        const re = new RegExp(pat, 'i');
+        return state.vfs[f].split('\n').filter(l => re.test(l)).join('\n') || '(no matches)';
+      }
+      if (bin === 'open') return previewTarget(args[0] || `https://${VFS_HOST}/index.html`);
+      if (bin === 'clear') { el.bashOut.textContent = ''; return ''; }
+      return `bash: ${bin}: command not found`;
+    }
+
+    function appendBash(cmd, out) {
+      el.bashOut.textContent += `\n$ ${cmd}` + (out ? `\n${out}` : '');
+      el.bashOut.scrollTop = el.bashOut.scrollHeight;
+    }
+    el.bashRunBtn.addEventListener('click', () => { const c = el.bashIn.value; el.bashIn.value = ''; appendBash(c, runBashCmd(c)); });
+    el.bashIn.addEventListener('keydown', e => { if (e.key === 'Enter') { const c = el.bashIn.value; el.bashIn.value = ''; appendBash(c, runBashCmd(c)); } });
+
+    // Built-in Tools + MCP
+    const BUILTIN_TOOLS = [
+      { type: 'function', function: { name: 'bash_exec', description: 'Run a shell command in VFS.', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
+      { type: 'function', function: { name: 'open_url', description: 'Open https:// URL in preview sandbox and return live URL.', parameters: { type: 'object', properties: { url: { type: 'string' }, fetch_text: { type: 'boolean' } }, required: ['url'] } } },
+      { type: 'function', function: { name: 'read_file', description: 'Read VFS file.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
+      { type: 'function', function: { name: 'write_file', description: 'Write VFS file.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } } },
+      { type: 'function', function: { name: 'preview_sandbox', description: 'Preview VFS file or https:// URL and return live URL.', parameters: { type: 'object', properties: { target: { type: 'string' } }, required: ['target'] } } },
+    ];
+
+    async function execBuiltinTool(name, argsJson) {
+      let args = {}; try { args = JSON.parse(argsJson || '{}'); } catch {}
+      if (name === 'bash_exec') { const out = runBashCmd(args.command || ''); appendBash(args.command || '', out); return out || '(ok)'; }
+      if (name === 'open_url') {
+        const liveUrl = previewTarget(args.url || '');
+        if (args.fetch_text && args.url) {
+          try { const r = await fetch(normalizeHttpsTarget(args.url)); return `Live URL: ${liveUrl}\n\n${(await r.text()).slice(0, 4000)}`; }
+          catch (e) { return `Live URL: ${liveUrl}\n(CORS error: ${e.message})`; }
+        }
+        return `Live URL: ${liveUrl}`;
+      }
+      if (name === 'read_file') return args.path in state.vfs ? state.vfs[args.path] : `File not found: ${args.path}`;
+      if (name === 'write_file') {
+        const p = args.path || 'untitled.txt'; state.vfs[p] = args.content ?? '';
+        el.vfsPath.value = p; el.vfsEditor.value = state.vfs[p]; saveState(); renderVfsList();
+        const liveUrl = previewTarget(`https://${VFS_HOST}/${p}`, false);
+        return `Wrote ${state.vfs[p].length} bytes to ${p}\nLive URL: ${liveUrl}`;
+      }
+      if (name === 'preview_sandbox') return `Live URL: ${previewTarget(args.target || `https://${VFS_HOST}/index.html`)}`;
+      return `Unknown tool: ${name}`;
+    }
+
+    let rpcId = 1;
+    async function mcpRpc(url, method, params = {}) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: rpcId++, method, params }),
+      });
+      if (!res.ok) throw new Error(`MCP HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function syncMcpTools() {
+      for (const srv of state.mcpServers) {
+        if (!srv.enabled) continue;
+        try {
+          await mcpRpc(srv.url, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'grok-sandbox', version: '1.0' } }).catch(() => {});
+          const out = await mcpRpc(srv.url, 'tools/list', {});
+          srv.tools = out.result?.tools || []; srv.error = '';
+        } catch (err) { srv.error = err.message; }
+      }
+      saveState(); renderMcpList();
+    }
+
+    function getAllTools() {
+      const tools = el.enableTools.checked ? [...BUILTIN_TOOLS] : [];
+      for (const srv of state.mcpServers) {
+        if (!srv.enabled) continue;
+        for (const t of (srv.tools || [])) {
+          tools.push({ type: 'function', function: { name: `mcp__${srv.id}__${t.name}`, description: `[MCP] ${t.description || t.name}`, parameters: t.inputSchema || { type: 'object', properties: {} } } });
+        }
+      }
+      return tools;
+    }
+
+    async function callMcpTool(fullName, argsJson) {
+      const parts = fullName.split('__');
+      const srv = state.mcpServers.find(s => s.id === parts[1]);
+      if (!srv) return `MCP server not found: ${parts[1]}`;
+      let args = {}; try { args = JSON.parse(argsJson || '{}'); } catch {}
+      const out = await mcpRpc(srv.url, 'tools/call', { name: parts.slice(2).join('__'), arguments: args });
+      const c = out.result?.content;
+      return Array.isArray(c) ? c.map(x => x.text ?? JSON.stringify(x)).join('\n') : JSON.stringify(out.result ?? out);
+    }
+
+    function renderMcpList() {
+      el.mcpList.innerHTML = '';
+      for (const srv of state.mcpServers) {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between px-2 py-1 rounded bg-black/50 border border-white/10 font-mono text-[10px]';
+        row.innerHTML = `<span class="truncate text-zinc-300">${esc(srv.url)} (${(srv.tools || []).length})</span>`;
+        const del = document.createElement('button'); del.textContent = '✕'; del.className = 'text-zinc-500 hover:text-rose-400';
+        del.onclick = () => { state.mcpServers = state.mcpServers.filter(s => s.id !== srv.id); saveState(); renderMcpList(); };
+        row.appendChild(del); el.mcpList.appendChild(row);
+      }
+    }
+
+    el.mcpAddBtn.addEventListener('click', async () => {
+      const url = el.mcpUrl.value.trim(); if (!url) return;
+      state.mcpServers.push({ id: 'm' + Math.random().toString(36).slice(2, 7), url, enabled: true, tools: [] });
+      el.mcpUrl.value = ''; saveState(); renderMcpList(); await syncMcpTools();
+    });
+    el.mcpSyncBtn.addEventListener('click', syncMcpTools);
+
+    function renderSkillList() {
+      el.skillList.innerHTML = '';
+      for (const sk of state.skills) {
+        const chip = document.createElement('div');
+        chip.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[10px]';
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = sk.enabled;
+        cb.onchange = () => { sk.enabled = cb.checked; saveState(); };
+        const name = document.createElement('span'); name.textContent = sk.name;
+        const del = document.createElement('button'); del.textContent = '×'; del.className = 'text-zinc-500 hover:text-rose-400';
+        del.onclick = () => { state.skills = state.skills.filter(x => x.name !== sk.name); saveState(); renderSkillList(); };
+        chip.append(cb, name, del); el.skillList.appendChild(chip);
+      }
+    }
+
+    el.skillSaveBtn.addEventListener('click', () => {
+      const body = el.skillBody.value.trim(); if (!body) return;
+      const name = el.skillName.value.trim() || 'skill';
+      const idx = state.skills.findIndex(x => x.name === name);
+      if (idx >= 0) state.skills[idx] = { name, content: body, enabled: true };
+      else state.skills.push({ name, content: body, enabled: true });
+      saveState(); renderSkillList();
+    });
+
+    el.skillFile.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      const content = await f.text();
+      const name = f.name.replace(/\.md$/i, '');
+      state.skills.push({ name, content, enabled: true });
+      e.target.value = ''; saveState(); renderSkillList();
+    });
+
+    // Background Python Sandbox
+    let pyWorker = null, pySeq = 0;
+    const pyJobs = new Map();
+    function ensurePyWorker() {
+      if (pyWorker) return pyWorker;
+      const code = `
+        importScripts("https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js");
+        let pyodide = null;
+        async function init() { if (pyodide) return pyodide; self.postMessage({type:"status",status:"loading"}); pyodide = await loadPyodide(); self.postMessage({type:"status",status:"ready"}); return pyodide; }
+        self.onmessage = async (e) => {
+          const { id, code } = e.data;
+          try {
+            const py = await init();
+            self.postMessage({type:"status",status:"running"});
+            let out = "", err = "";
+            py.setStdout({ batched: s => { out += s + "\\n"; } });
+            py.setStderr({ batched: s => { err += s + "\\n"; } });
+            const res = await py.runPythonAsync(code);
+            if (res !== undefined && res !== null && String(res).trim() !== "" && !out) out = String(res);
+            self.postMessage({type:"result",id,ok:true,out:out.trim(),err:err.trim()});
+          } catch (ex) {
+            self.postMessage({type:"result",id,ok:false,out:"",err:String(ex)});
+          } finally { self.postMessage({type:"status",status:"ready"}); }
+        };
+      `;
+      pyWorker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+      pyWorker.onerror = () => { el.pyStatus.textContent = 'PY: err'; el.pyStatus.className = 'px-2 py-1 rounded glass-subtle text-rose-400'; };
+      pyWorker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'status') {
+          el.pyStatus.textContent = 'PY: ' + m.status;
+          el.pyStatus.className = 'px-2 py-1 rounded glass-subtle ' + (m.status === 'ready' ? 'text-emerald-400' : m.status === 'running' ? 'text-amber-400' : 'text-zinc-400');
+        } else if (m.type === 'result') {
+          const job = pyJobs.get(m.id); if (job) { pyJobs.delete(m.id); job(m); }
+        }
+      };
+      return pyWorker;
+    }
+    function runPythonBg(code) {
+      return new Promise(resolve => { const id = ++pySeq; pyJobs.set(id, resolve); ensurePyWorker().postMessage({ id, code }); });
+    }
+
+    // <think> DeepSeek lookalike + auto-scroll
+    function splitThink(raw, extraThink = '') {
+      let think = extraThink || '', content = raw || '';
+      const re = /<think>([\s\S]*?)(?:<\/think>|$)/gi;
+      let m; while ((m = re.exec(content)) !== null) think += (think ? '\n' : '') + m[1].trim();
+      content = content.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '').trimStart();
+      return { think: think.trim(), content };
+    }
+
+    function renderAssistantContent(container, rawText, extraThink = '', allowAutoRun = false, thinkSec = null) {
+      const { think, content } = splitThink(rawText, extraThink);
+      const isThinking = (rawText.includes('<think>') && !rawText.includes('</think>')) || (Boolean(extraThink) && !content);
+      container.innerHTML = '';
+
+      if (think) {
+        const d = document.createElement('details');
+        d.className = 'ds-think mb-2.5 text-xs';
+        d.open = isThinking;
+        const s = document.createElement('summary');
+        s.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-300 cursor-pointer select-none list-none';
+        s.innerHTML = `<span class="text-[11px] font-medium">${isThinking ? 'Thinking...' : `Thought for ${thinkSec ?? 1}s`}</span><span class="ds-chevron text-[10px] text-zinc-500">›</span>`;
+        const body = document.createElement('div');
+        body.className = 'mt-2 ml-1.5 pl-3 border-l-2 border-zinc-700 text-zinc-400 text-[12px] leading-relaxed whitespace-pre-wrap break-words max-h-56 overflow-y-auto';
+        body.textContent = think;
+        d.append(s, body); container.appendChild(d);
+        if (isThinking) body.scrollTop = body.scrollHeight;
+      }
+
+      const parts = content.split(/(```(?:python|py)?\n[\s\S]*?```)/gi);
+      for (const part of parts) {
+        const m = part.match(/^```(python|py)?\n([\s\S]*?)```$/i);
+        if (m) {
+          const lang = (m[1] || 'code').toLowerCase();
+          const code = m[2].trimEnd();
+          const wrap = document.createElement('div');
+          wrap.className = 'my-2 rounded-xl bg-black/70 border border-white/10 overflow-hidden';
+          const bar = document.createElement('div');
+          bar.className = 'px-3 py-1.5 bg-white/[0.04] border-b border-white/10 flex items-center justify-between text-[11px] font-mono text-zinc-400';
+          bar.innerHTML = `<span>${esc(lang)}</span>`;
+          const outBox = document.createElement('pre');
+          outBox.className = 'hidden px-3 py-2 border-t border-white/10 bg-black/80 text-[11px] font-mono whitespace-pre-wrap break-words';
+          if (lang === 'python' || lang === 'py') {
+            const btn = document.createElement('button');
+            btn.type = 'button'; btn.className = 'px-2 py-0.5 rounded bg-zinc-100 text-zinc-950 font-semibold text-[10px]';
+            btn.textContent = '▶ Run';
+            const exec = async () => {
+              btn.disabled = true; btn.textContent = 'Running...';
+              outBox.className = 'px-3 py-2 border-t border-white/10 bg-black/80 text-[11px] font-mono text-zinc-400';
+              outBox.textContent = 'Executing in background worker...';
+              const res = await runPythonBg(code);
+              btn.disabled = false; btn.textContent = '▶ Run';
+              outBox.className = 'px-3 py-2 border-t border-white/10 bg-black/80 text-[11px] font-mono whitespace-pre-wrap break-words ' + (res.ok ? 'text-emerald-300' : 'text-rose-300');
+              outBox.textContent = res.ok ? (res.out || '(no output)') + (res.err ? '\n[stderr]\n' + res.err : '') : (res.err || 'Error');
+            };
+            btn.onclick = exec; bar.appendChild(btn);
+            if (allowAutoRun && el.autoRunPy.checked) exec();
+          }
+          const pre = document.createElement('pre');
+          pre.className = 'p-3 overflow-x-auto text-xs font-mono text-zinc-200';
+          pre.textContent = code;
+          wrap.append(bar, pre, outBox); container.appendChild(wrap);
+        } else if (part) {
+          const p = document.createElement('div');
+          p.className = 'whitespace-pre-wrap break-words leading-relaxed';
+          p.textContent = part;
+          container.appendChild(p);
+        }
+      }
+    }
+
+    function buildMessagesPayload() {
+      const activeSkills = state.skills.filter(s => s.enabled);
+      const msgs = [];
+      if (activeSkills.length) msgs.push({ role: 'system', content: 'Active SKILL.md:\n\n' + activeSkills.map(s => `### ${s.name}\n${s.content}`).join('\n\n') });
+      for (const m of state.messages) {
+        if (m.role === 'tool') msgs.push({ role: 'tool', tool_call_id: m.tool_call_id, content: m.content });
+        else if (m.tool_calls?.length) msgs.push({ role: 'assistant', content: m.content || null, tool_calls: m.tool_calls });
+        else msgs.push({ role: m.role, content: m.content });
+      }
+      return msgs;
+    }
+
+    function addBubble(m) {
+      const row = document.createElement('div');
+      const isUser = m.role === 'user';
+      row.className = isUser ? 'flex justify-end' : 'flex justify-start';
+      const box = document.createElement('div');
+      if (m.role === 'tool') {
+        box.className = 'max-w-[92%] rounded-xl px-3 py-2 bg-black/50 border border-white/10 text-[11px] font-mono text-zinc-400 whitespace-pre-wrap break-words';
+        box.textContent = `🔧 ${m.name || 'tool'}: ${m.content}`;
+      } else if (isUser) {
+        box.className = 'max-w-[85%] rounded-2xl rounded-tr-sm px-3.5 py-2 bg-white/10 border border-white/15 text-zinc-100 whitespace-pre-wrap break-words';
+        box.textContent = m.content;
+      } else {
+        box.className = 'max-w-[94%] rounded-2xl rounded-tl-sm px-3.5 py-2.5 glass-subtle text-zinc-100';
+        renderAssistantContent(box, m.content || '', m.think || '', false, m.thinkSec ?? null);
+      }
+      row.appendChild(box); el.chat.appendChild(row);
+      el.chat.scrollTop = el.chat.scrollHeight;
+      return box;
+    }
+
+    function renderAll() { el.chat.innerHTML = ''; for (const m of state.messages) addBubble(m); }
+
+    async function fetchChatStream(endpoint, apiKey, payload, signal) {
+      const res = await fetch(endpoint, {
+        method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok && payload.tools && (res.status === 400 || res.status === 422)) {
+        const p2 = { ...payload }; delete p2.tools;
+        const r2 = await fetch(endpoint, {
+          method: 'POST', signal,
+          headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+          body: JSON.stringify(p2),
+        });
+        if (!r2.ok) throw new Error(`HTTP ${r2.status}: ${await r2.text()}`);
+        return r2;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+      return res;
+    }
+
+    async function sendMessage() {
+      if (state.loading) { state.abort?.abort(); return; }
+      const text = el.input.value.trim(); if (!text) return;
+      const endpoint = el.endpoint.value.trim();
+      const apiKey = el.apiKey.value.trim();
+      const model = el.model.value.trim() || 'openrouter/free';
+
+      el.input.value = '';
+      const userMsg = { role: 'user', content: text };
+      state.messages.push(userMsg); addBubble(userMsg); saveState();
+
+      state.loading = true; state.abort = new AbortController();
+      el.sendBtn.textContent = 'Stop'; el.streamStatus.textContent = 'STREAM';
+      const tools = getAllTools();
+
+      try {
+        for (let step = 0; step < 8; step++) {
+          const assistantBox = addBubble({ role: 'assistant', content: '...' });
+          let raw = '', extraThink = '', thinkStart = 0, thinkSec = null;
+          const toolCallsMap = new Map();
+          const payload = { model, stream: true, messages: buildMessagesPayload() };
+          if (tools.length) payload.tools = tools;
+
+          const res = await fetchChatStream(endpoint, apiKey, payload, state.abort.signal);
+          const reader = res.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
+
+          while (true) {
+            const { done, value } = await reader.read(); if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n'); buffer = lines.pop() || '';
+            for (const line of lines) {
+              const t = line.trim(); if (!t.startsWith('data:')) continue;
+              const d = t.slice(5).trim(); if (d === '[DONE]') continue;
+              try {
+                const delta = JSON.parse(d).choices?.[0]?.delta; if (!delta) continue;
+                if (delta.reasoning || delta.reasoning_content) extraThink += (delta.reasoning || delta.reasoning_content);
+                if (delta.content) raw += delta.content;
+                if (Array.isArray(delta.tool_calls)) {
+                  for (const tc of delta.tool_calls) {
+                    const idx = tc.index ?? 0;
+                    const cur = toolCallsMap.get(idx) || { id: tc.id || `call_${idx}`, type: 'function', function: { name: '', arguments: '' } };
+                    if (tc.id) cur.id = tc.id;
+                    if (tc.function?.name) cur.function.name += tc.function.name;
+                    if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+                    toolCallsMap.set(idx, cur);
+                  }
+                }
+                const hasThink = raw.includes('<think>') || Boolean(extraThink);
+                const thinkClosed = raw.includes('</think>') || (Boolean(extraThink) && Boolean(delta.content));
+                if (hasThink && !thinkStart) thinkStart = performance.now();
+                if (thinkStart && thinkClosed && thinkSec === null) thinkSec = Math.max(1, Math.round((performance.now() - thinkStart) / 1000));
+                renderAssistantContent(assistantBox, raw, extraThink, false, thinkSec);
+                el.chat.scrollTop = el.chat.scrollHeight;
+              } catch {}
+            }
+          }
+
+          if (thinkStart && thinkSec === null) thinkSec = Math.max(1, Math.round((performance.now() - thinkStart) / 1000));
+          const toolCalls = Array.from(toolCallsMap.values());
+          renderAssistantContent(assistantBox, raw || (toolCalls.length ? '' : '(empty response)'), extraThink, true, thinkSec);
+
+          const assistantMsg = { role: 'assistant', content: raw, think: extraThink, thinkSec };
+          if (toolCalls.length) assistantMsg.tool_calls = toolCalls;
+          state.messages.push(assistantMsg); saveState();
+          if (!toolCalls.length) break;
+
+          for (const tc of toolCalls) {
+            el.streamStatus.textContent = 'TOOL';
+            const fnName = tc.function.name;
+            const result = fnName.startsWith('mcp__') ? await callMcpTool(fnName, tc.function.arguments) : await execBuiltinTool(fnName, tc.function.arguments);
+            const toolMsg = { role: 'tool', tool_call_id: tc.id, name: fnName, content: result };
+            state.messages.push(toolMsg); addBubble(toolMsg); saveState();
+          }
+          el.streamStatus.textContent = 'STREAM';
+        }
+      } catch (err) {
+        addBubble({ role: 'assistant', content: err.name === 'AbortError' ? '[stopped]' : `Error: ${err.message}` });
+      } finally {
+        state.loading = false; state.abort = null; el.sendBtn.textContent = 'Send'; el.streamStatus.textContent = 'READY';
+      }
+    }
+
+    el.sendBtn.addEventListener('click', sendMessage);
+    el.input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+    document.querySelectorAll('[data-prompt]').forEach(b => b.addEventListener('click', () => { el.input.value = b.dataset.prompt; el.input.focus(); }));
+    el.clearBtn.addEventListener('click', () => { state.messages = []; saveState(); renderAll(); });
+
+    loadState();
+    renderMcpList();
+    renderSkillList();
+    renderVfsList();
+    el.vfsPath.value = 'index.html';
+    el.vfsEditor.value = state.vfs['index.html'] || '';
+    previewTarget(`https://${VFS_HOST}/index.html`, false);
+    renderAll();
+  </script>
+</body>
+</html>
